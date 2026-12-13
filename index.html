@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Game of Life 시뮬레이터</title>
+<meta name="claude:search" content="콘웨이의 생명 게임(Game of Life) 시뮬레이터. 격자에 직접 셀을 그려 시작 상태를 만들고 재생, 한 세대씩 진행, 속도 조절을 할 수 있으며, 만든 패턴을 이름 붙여 저장하고 다시 불러와 돌릴 수 있다. 화면 크기에 맞춰 격자가 자동으로 늘고 줄며, RLE 텍스트로 패턴을 복사하거나 붙여넣을 수 있다. 셀룰러 오토마타, 글라이더, 고스퍼 글라이더 건 같은 프리셋과 분야별로 고른 크고 재미있는 패턴 50개, 끝없이 넓어지는 무한 보드 모드 포함.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700&family=Noto+Sans+KR:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#1f3fd1,#0b1233);
+--panel:light-dark(#ffffff,#141c45);
+--ink:light-dark(#121633,#e9ecff);
+--sub:light-dark(#555b80,#a5addb);
+--board:light-dark(#ffffff,#0f1638);
+--line:light-dark(#e3e7f7,#1d2652);
+--cell:light-dark(#1f3fd1,#9db4ff);
+--acc:#ff5a4e;
+--btn:light-dark(#eef1fd,#1f2a5e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans KR",system-ui,sans-serif;overflow:hidden}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 320px;grid-template-rows:auto minmax(0,1fr);height:100dvh;gap:12px;padding:12px}
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;color:#fff}
+h1{font:700 clamp(24px,4vw,38px)/1.05 Sora,"Noto Sans KR",sans-serif;margin:0}
+.stats{display:flex;gap:18px;font-size:15px;opacity:.9}
+header .fs{margin-left:auto;align-self:center;background:rgba(255,255,255,.18);color:#fff}
+.stats b{font-size:20px;font-variant-numeric:tabular-nums}
+.stage{position:relative;background:var(--board);border-radius:14px;overflow:hidden;display:grid;place-items:center;touch-action:none}
+canvas{display:block;cursor:crosshair}
+.hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--sub);pointer-events:none;background:color-mix(in srgb,var(--board) 85%,transparent);padding:2px 8px;border-radius:6px}
+aside{background:var(--panel);border-radius:14px;padding:16px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+h2{font-size:15px;font-weight:600;margin:0 0 8px;color:var(--sub)}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button,select,input[type=text],textarea{font:inherit;color:var(--ink)}
+button{min-height:44px;padding:0 14px;border:0;border-radius:10px;background:var(--btn);cursor:pointer;font-size:15px;font-weight:600}
+button:hover{filter:brightness(.96)}
+button.main{background:var(--acc);color:#fff;flex:1 1 120px;font-size:17px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+label{display:flex;align-items:center;gap:10px;font-size:15px}
+label span{width:5.5em;flex:none;white-space:nowrap}
+input[type=range]{flex:1;accent-color:var(--acc);height:32px}
+output{width:3.5em;text-align:end;font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
+input[type=text],select,textarea{min-height:44px;border:1px solid var(--line);background:var(--board);border-radius:10px;padding:8px 10px;font-size:16px;width:100%}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+textarea{min-height:90px;font:13px/1.4 ui-monospace,Consolas,monospace;resize:vertical}
+.presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.presets button{font-weight:400;font-size:14px}
+.saves{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.saves li{display:flex;align-items:center;gap:6px;background:var(--btn);border-radius:10px;padding:4px 4px 4px 12px}
+.saves .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.saves .nm small{display:block;color:var(--sub);font-size:13px}
+.saves button{background:var(--panel);min-height:38px;padding:0 10px;font-size:14px}
+.empty{color:var(--sub);font-size:14px;margin:8px 0 0}
+.empty a{color:inherit}
+.lib{list-style:none;margin:8px 0 0;padding:0;max-height:52vh;overflow-y:auto;display:flex;flex-direction:column;gap:4px;border-radius:10px}
+.lib button{width:100%;text-align:start;display:block;padding:8px 10px;font-weight:400;min-height:44px}
+.lib b{font-weight:600;overflow-wrap:anywhere}.lib small{color:var(--sub);margin-inline-start:6px;font-size:13px}
+.lib span{display:block;color:var(--sub);font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.lib h3{font-size:14px;font-weight:600;color:var(--sub);margin:10px 0 2px}
+.tools{position:absolute;top:8px;right:8px;display:flex;gap:6px}
+.tools button{min-height:40px;padding:0 10px;background:color-mix(in srgb,var(--panel) 88%,transparent);box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.tools button[aria-pressed=true]{background:var(--acc);color:#fff}
+.leg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub);margin:4px 0 0 calc(5.5em + 10px)}
+.leg i{flex:1;height:10px;border-radius:5px}
+.leg[hidden],.row[hidden]{display:none}
+input[type=number]{font:inherit;color:var(--ink);min-height:44px;border:1px solid var(--line);background:var(--board);border-radius:10px;padding:8px 10px;font-size:16px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--panel);padding:10px 18px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+@media(max-width:820px){
+ body{overflow:auto}
+ .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 62dvh auto;height:auto;min-height:100dvh}
+ aside{overflow:visible}
+}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+ <header>
+  <h1>Game of Life</h1>
+  <div class="stats"><span>세대 <b id="gen">0</b></span><span>살아있는 셀 <b id="pop">0</b></span><span id="dims"></span></div>
+  <button id="fs" class="fs" title="전체 화면 (F)">⛶ 전체 화면</button>
+ </header>
+ <div class="stage" id="stage">
+  <canvas id="cv"></canvas>
+  <div class="tools">
+   <button id="tool" aria-pressed="false" title="그리기 / 화면 이동 바꾸기 (H)">✎ 그리기</button>
+   <button id="zin" aria-label="확대" title="확대 (+)">＋</button>
+   <button id="zout" aria-label="축소" title="축소 (−)">－</button>
+   <button id="zfit" title="화면 맞춤 (0)">⤢ 맞춤</button>
+  </div>
+  <div class="hint">드래그: 그리기 · 휠·핀치: 확대 · 오른쪽 드래그/Shift+드래그: 이동 · ←/→: 세대 뒤로/앞으로 · Space 재생</div>
+ </div>
+ <aside>
+  <section>
+   <div class="row">
+    <button class="main" id="play">▶ 재생</button>
+    <button id="back" title="한 세대 뒤로 (←)">◀ 뒤로</button>
+    <button id="step" title="한 세대 앞으로 (→ 또는 N)">앞으로 ▶</button>
+   </div>
+   <div class="row" style="margin-top:8px">
+    <button id="reset" title="재생 전 시작 상태로 되돌리기">↺ 시작 상태로</button>
+    <button id="clear">지우기</button>
+    <button id="rand">무작위</button>
+   </div>
+   <div class="row" style="margin-top:8px;align-items:center">
+    <input type="number" id="skipN" value="1000" min="1" max="1000000" aria-label="건너뛸 세대 수" style="width:8em;flex:1 1 6em">
+    <button id="skip" style="flex:1 1 auto">세대 건너뛰기</button>
+   </div>
+  </section>
+  <section>
+   <h2>설정</h2>
+   <label><span>속도</span><input type="range" id="speed" min="1" max="300" value="30"><output id="speedO"></output></label>
+   <label><span>셀 크기</span><input type="range" id="size" min="2" max="40" value="14"><output id="sizeO"></output></label>
+   <label><span>무작위 밀도</span><input type="range" id="dens" min="5" max="80" value="25"><output id="densO"></output></label>
+   <label style="margin-top:6px"><span>셀 표시</span><select id="cmode">
+    <option value="plain">기본 (한 가지 색)</option>
+    <option value="age">나이 색칠 (오래 산 셀일수록 진하게)</option>
+   </select></label>
+   <div class="leg" id="ageLeg" hidden><span>갓 태어남</span><i id="ageBar"></i><span>오래 삶</span></div>
+   <label style="margin-top:6px"><span>규칙</span><select id="rule">
+    <option value="B3/S23">콘웨이 생명 게임 (B3/S23, 기본)</option>
+    <option value="B36/S23">하이라이프 (B36/S23) · 스스로 복제하는 패턴이 있음</option>
+    <option value="B3678/S34678">낮과 밤 (B3678/S34678) · 살고 죽음이 대칭</option>
+    <option value="B2/S">씨앗 (B2/S) · 모든 셀이 한 세대만 살고 폭발적으로 퍼짐</option>
+    <option value="B3/S012345678">죽지 않는 생명 (B3/S012345678) · 한 번 태어나면 영원히</option>
+    <option value="B3/S12345">미로 (B3/S12345) · 미로 모양으로 자람</option>
+    <option value="B368/S245">몰리 (B368/S245) · 다양한 우주선</option>
+    <option value="B36/S125">2×2 (B36/S125) · 2×2 블록으로 움직임</option>
+    <option value="B1357/S1357">복제기 (B1357/S1357) · 모든 패턴이 복제됨</option>
+    <option value="custom">직접 입력…</option>
+   </select></label>
+   <div class="row" id="ruleRow" hidden style="margin-top:6px"><input type="text" id="ruleTxt" placeholder="예: B36/S23" style="flex:1 1 120px"><button id="ruleSet">적용</button></div>
+   <label style="margin-top:6px"><input type="checkbox" id="inf" checked> 무한 보드 (보드 밖으로도 계속 자람, 화면이 패턴을 따라감)</label>
+   <label style="margin-top:6px"><input type="checkbox" id="auto"> 진행 중 셀 크기 자동 조정 (4px까지)</label>
+   <label style="margin-top:6px"><input type="checkbox" id="cull"> 가장자리로 나가는 글라이더 삭제 (자동 조정이 켜져 있으면 4px에 닿은 뒤부터)</label>
+   <label style="margin-top:6px"><input type="checkbox" id="wrap"> 가장자리 연결 (끝과 끝이 이어짐)</label>
+   <label style="margin-top:6px"><input type="checkbox" id="grid" checked> 격자선 보이기</label>
+  </section>
+  <section>
+   <h2>내 패턴 저장</h2>
+   <div class="row"><input type="text" id="name" placeholder="패턴 이름" maxlength="40" style="flex:1 1 140px"><button id="save">저장</button></div>
+   <ul class="saves" id="saves"></ul>
+  </section>
+  <section>
+   <h2>유명한 패턴</h2>
+   <div class="presets" id="presets"></div>
+  </section>
+  <section>
+   <h2>크고 복잡한 패턴</h2>
+   <div class="presets" id="big"></div>
+  </section>
+  <section>
+   <h2>결과가 재미있는 패턴</h2>
+   <div class="presets" id="fun"></div>
+  </section>
+  <section>
+   <div class="row" style="align-items:center"><h2 style="flex:1;margin:0">크고 재미있는 패턴 50</h2><button id="libRand" title="50개 중 아무거나 열기">무작위</button></div>
+   <ul class="lib" id="lib"><p class="empty">불러오는 중…</p></ul>
+   <p class="empty">출처: <a href="https://conwaylife.appspot.com/library/">conwaylife.appspot.com 패턴 라이브러리</a> (대부분 LifeWiki에서 옴). 화면보다 큰 패턴은 무한 보드로 열려요.</p>
+  </section>
+  <section>
+   <h2>텍스트로 주고받기 (RLE)</h2>
+   <textarea id="rle" placeholder="여기에 RLE 패턴을 붙여넣거나, 현재 보드를 내보내세요" spellcheck="false"></textarea>
+   <div class="row" style="margin-top:8px"><button id="exp">내보내기 + 복사</button><button id="imp">붙여넣은 것 불러오기</button></div>
+  </section>
+ </aside>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d'),stage=$('stage');
+let calm=1e9;const CALM=200;
+let cols=0,rows=0,cell=14,pref=14,g=new Uint8Array(0),gen=0,running=false,snap=null,wrapE=false,showGrid=true;
+const KEY='life-saves-v1';
+// 무한 보드: 살아있는 셀을 좌표 키 집합으로 저장, 화면(cam)은 패턴을 따라다님
+const B=2**24,W2=2**25,K=(x,y)=>(y+B)*W2+(x+B),KX=k=>k%W2-B,KY=k=>Math.floor(k/W2)-B;
+let inf=false,S=new Set(),cam={cs:0,ox:0,oy:0,bw:0,bh:0,manual:false};
+// 규칙: BIRTH[n]=이웃 n개일 때 태어남, SURV[n]=이웃 n개일 때 살아남음
+let BIRTH=[0,0,0,1,0,0,0,0,0],SURV=[0,0,1,1,0,0,0,0,0],ruleStr='B3/S23';
+function setRule(s){
+ const m=/^B([0-8]*)\/S([0-8]*)$/i.exec(String(s).replace(/\s/g,''));
+ if(!m||m[1].includes('0'))return false; // B0(이웃 없이 태어남)은 무한 보드에서 불가능
+ BIRTH=Array(9).fill(0);SURV=Array(9).fill(0);
+ for(const c of m[1])BIRTH[c]=1;for(const c of m[2])SURV[c]=1;
+ ruleStr='B'+[...new Set(m[1])].sort().join('')+'/S'+[...new Set(m[2])].sort().join('');return true;
+}
+// 셀 나이: 일반 보드는 ag(배열), 무한 보드는 A(맵). 나이 색칠 모드일 때만 계산
+let ageOn=false,ag=new Uint16Array(0),A=new Map();
+function resetAge(){ag=new Uint16Array(g.length);for(let i=0;i<g.length;i++)ag[i]=g[i];A=new Map()}
+// 일반 보드 시점(확대/이동): 보드를 V.z배로 키워 (V.x,V.y)만큼 옮겨 그림
+let V={z:1,x:0,y:0,manual:false};
+// 되감기 기록: 앞으로 가기 직전 상태를 쌓아 둠 (최대 1000세대, 셀 300만 개까지)
+let hist=[],histCells=0;const HMAX=1000,HCELLS=3e6;
+
+const PRESETS=[
+ ['글라이더','bob$2bo$3o!'],
+ ['우주선 (LWSS)','bo2bo$o4b$o3bo$4o!'],
+ ['펄서','2b3o3b3o2b2$o4bobo4bo$o4bobo4bo$o4bobo4bo$2b3o3b3o2b2$2b3o3b3o2b$o4bobo4bo$o4bobo4bo$o4bobo4bo2$2b3o3b3o!'],
+ ['R-펜토미노','b2o$2o$bo!'],
+ ['도토리 (Acorn)','bo5b$3bo3b$2o2b3o!'],
+ ['펜타데카슬론','2bo4bo2b$2ob4ob2o$2bo4bo!'],
+ ['고스퍼 글라이더 건','24bo$22bobo$12b2o6b2o12b2o$11bo3bo4b2o12b2o$2o8bo5bo3b2o$2o8bo3bob2o4bobo$10bo5bo7bo$11bo3bo$12b2o!'],
+ ['다이하드','6bob$2o6b$bo3b3o!']
+];
+const GOSPER=PRESETS[6][1],PULSAR=PRESETS[2][1],PENTA=PRESETS[5][1];
+const LW='bo2bo$o4b$o3bo$4o!',MW='3bo2b$bo3bo$o5b$o4bo$5o!',HW='3b2o2b$bo4bo$o6b$o5bo$6o!';
+// 여러 패턴을 한 판에 배치 (fx/fy = 좌우/상하 뒤집기)
+function compose(parts){const cs=[];for(const[r,ox,oy,fx,fy]of parts){const p=fromRLE(r);for(const[x,y]of p.cs)cs.push([ox+(fx?p.w-1-x:x),oy+(fy?p.h-1-y:y)])}return trim(cs)}
+const BIG=[
+ ['글라이더 건 4개 대결',()=>compose([[GOSPER,0,0],[GOSPER,64,0,1],[GOSPER,0,64,0,1],[GOSPER,64,64,1,1]])],
+ ['심킨 글라이더 건','2o5b2o$2o5b2o2$4b2o$4b2o5$22b2ob2o$21bo5bo$21bo6bo2b2o$21b3o3bo3b2o$26bo4$20b2o$20bo$21b3o$23bo!'],
+ ['우주선 함대',()=>{const a=[];const s=[LW,MW,HW];for(let i=0;i<12;i++)a.push([s[i%3],(i%4)*14+(i%2)*6,i*10]);return compose(a)}],
+ ['무한 성장 (한 줄)','8ob5o3b3o6b7ob5o!',true],
+ ['펄서·펜타데카슬론 정원',()=>{const a=[];for(let y=0;y<5;y++)for(let x=0;x<6;x++)a.push((x+y)%2?[PENTA,x*20+4,y*20+3]:[PULSAR,x*20,y*20]);return compose(a)}],
+ ['대칭 수프 (매번 다름)',()=>{const n=40,cs=[];for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(Math.random()<.38){cs.push([x,y],[2*n-1-x,y],[x,2*n-1-y],[2*n-1-x,2*n-1-y])}return trim(cs)}],
+ ['콕의 은하','6ob2o$6ob2o$7b2o$2o5b2o$2o5b2o$2o5b2o$2o7b$2ob6o$2ob6o!'],
+ ['토끼 (오래 자라는 씨앗)','o3b3o$3o2bo$bo!']
+];
+const GL='bob$2bo$3o!';
+const FUN=[
+ ['글라이더 폭풍',()=>{const a=[];for(let i=0;i<7;i++){const o=i*9,s=(i*5)%7;a.push([GL,o+s,o],[GL,120-o-s,o,1],[GL,o,120-o-s,0,1],[GL,120-o,120-o-s,1,1])}return compose(a)}],
+ ['우주선 정면충돌',()=>compose([[LW,0,0,1],[LW,40,2],[MW,0,20,1],[MW,40,21]])],
+ ['긴 막대 (1×120)',()=>trim(Array.from({length:120},(_,i)=>[i,0]))],
+ ['구리머리 (느린 우주선)','b2o2b2o$3b2o$3b2o$obo2bobo$o6bo2$o6bo$b2o2b2o$2b4o2$3b2o$3b2o!'],
+ ['로퍼 (c/7 우주선)','b2o2bob2o$o2bo2b2o$bobo$2bo$8bo$6b3o$5bo$6bo$7b2o!'],
+ ['텀블러','bo5bo$obo3bobo$o2bobo2bo$2bo3bo$2b2ob2o!'],
+ ['8자 진동자','3o3b$3o3b$3o3b$3b3o$3b3o$3b3o!'],
+ ['썬더버드','3o2$bo$bo$bo!'],
+ ['파이 헵토미노','3o$obo$obo!'],
+ ['B 헵토미노','ob2o$3ob$bo!'],
+ ['10셀 무한 성장','6bob$4bob2o$4bobo$4bo$2bo$obo!',true],
+ ['5×5 무한 성장','3obo$o$3b2o$b2obo$obobo!',true]
+];
+
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
+
+// 격자를 새 크기로 옮기기 (가운데 기준)
+function remap(src,sc,sr,dc,dr){
+ const d=new src.constructor(dc*dr),ox=Math.floor((dc-sc)/2),oy=Math.floor((dr-sr)/2);
+ for(let y=0;y<sr;y++){const ny=y+oy;if(ny<0||ny>=dr)continue;
+  for(let x=0;x<sc;x++){const v=src[y*sc+x];if(!v)continue;const nx=x+ox;if(nx>=0&&nx<dc)d[ny*dc+nx]=v}}
+ return d;
+}
+// 되감기
+function histPush(){
+ let st;
+ if(inf)st={gen,inf:true,cells:Float64Array.from(S)};
+ else{let n=0;for(let i=0;i<g.length;i++)n+=g[i];const c=new Int32Array(n);let j=0;for(let i=0;i<g.length;i++)if(g[i])c[j++]=i;st={gen,inf:false,c:cols,r:rows,cell,cells:c}}
+ hist.push(st);histCells+=st.cells.length;
+ while(hist.length>HMAX||(histCells>HCELLS&&hist.length>1))histCells-=hist.shift().cells.length;
+}
+const histClear=()=>{hist=[];histCells=0};
+function back(){
+ if(!hist.length){toast('더 되돌릴 기록이 없어요');return}
+ setRun(false);const st=hist.pop();histCells-=st.cells.length;gen=st.gen;
+ if(st.inf){inf=true;$('inf').checked=true;S=new Set(st.cells)}
+ else{inf=false;$('inf').checked=false;cell=st.cell;$('size').value=cell;syncOut();cols=st.c;rows=st.r;g=new Uint8Array(cols*rows);for(const i of st.cells)g[i]=1}
+ resetAge();fit();
+}
+function fit(){
+ const w=stage.clientWidth,h=stage.clientHeight;
+ if(inf){
+  const dpr=window.devicePixelRatio||1;
+  cv.width=w*dpr;cv.height=h*dpr;cv.style.width=w+'px';cv.style.height=h+'px';
+  ctx.setTransform(dpr,0,0,dpr,0,0);camUpdate();draw();return;
+ }
+ const nc=Math.max(5,Math.floor(w/cell)),nr=Math.max(5,Math.floor(h/cell));
+ if(nc!==cols||nr!==rows){if(ag.length!==g.length)resetAge();g=remap(g,cols,rows,nc,nr);ag=remap(ag,cols,rows,nc,nr);cols=nc;rows=nr}
+ const dpr=window.devicePixelRatio||1;
+ cv.width=cols*cell*dpr;cv.height=rows*cell*dpr;
+ cv.style.width=cols*cell+'px';cv.style.height=rows*cell+'px';
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ $('dims').textContent=cols+' × '+rows;
+ draw();
+}
+const probe=document.createElement('i');probe.style.display='none';document.body.appendChild(probe);
+const css=n=>{probe.style.color=`var(${n})`;return getComputedStyle(probe).color};
+let colors={};
+// 나이 색: 갓 태어남(노랑) → 젊음(주황빨강) → 오래 삶(기본 셀 색)
+let PAL=[];
+function readColors(){
+ colors={b:css('--board'),l:css('--line'),c:css('--cell')};
+ const rgb=s=>(s.match(/[\d.]+/g)||[0,0,0]).slice(0,3).map(Number);
+ const st=[[0,[255,210,63]],[.3,[255,90,78]],[1,rgb(colors.c)]];
+ PAL=Array.from({length:64},(_,i)=>{const t=i/63,j=t<=st[1][0]?0:1,a=st[j],b=st[j+1],u=(t-a[0])/(b[0]-a[0]);
+  return`rgb(${a[1].map((v,k)=>Math.round(v+(b[1][k]-v)*u)).join(',')})`});
+ $('ageBar').style.background=`linear-gradient(to right,${PAL[0]},${PAL[20]},${PAL[63]})`;
+}
+// 본체 범위: 셀을 16×16 칸 묶음으로 나눠 이어진 덩어리를 찾고, 30셀 이하의 떨어진 덩어리(날아가는 글라이더·우주선)는 뺌
+function bodyBox(){
+ const BS=16,bk=new Map(),key=(bx,by)=>(by+B)*W2+(bx+B);
+ for(const k of S){const q=key(Math.floor(KX(k)/BS),Math.floor(KY(k)/BS));let e=bk.get(q);if(!e){e={n:0,x0:1e9,y0:1e9,x1:-1e9,y1:-1e9,c:-1};bk.set(q,e)}
+  const x=KX(k),y=KY(k);e.n++;if(x<e.x0)e.x0=x;if(x>e.x1)e.x1=x;if(y<e.y0)e.y0=y;if(y>e.y1)e.y1=y}
+ const comps=[];
+ for(const[q,e]of bk){if(e.c>=0)continue;const c={n:0,x0:1e9,y0:1e9,x1:-1e9,y1:-1e9};e.c=comps.length;const st=[q];
+  while(st.length){const p=st.pop(),f=bk.get(p);c.n+=f.n;c.x0=Math.min(c.x0,f.x0);c.y0=Math.min(c.y0,f.y0);c.x1=Math.max(c.x1,f.x1);c.y1=Math.max(c.y1,f.y1);
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const r=p+dx+dy*W2,h=bk.get(r);if(h&&h.c<0){h.c=e.c;st.push(r)}}}
+  comps.push(c)}
+ let keep=comps.filter(c=>c.n>30);if(!keep.length)keep=comps;
+ return[Math.min(...keep.map(c=>c.x0)),Math.min(...keep.map(c=>c.y0)),Math.max(...keep.map(c=>c.x1)),Math.max(...keep.map(c=>c.y1))];
+}
+// 무한 보드 화면: 패턴이 안 들어가면 축소, 화면 밖으로 나가면 따라가고, 많이 작아지면 확대 (구간을 둬서 왕복 없음)
+function camUpdate(){
+ if(!S.size){$('dims').textContent='무한 보드';return}
+ if(cam.manual&&cam.cs){$('dims').textContent=`무한 보드 · 직접 보는 중 · 셀 ${cam.cs>=2?Math.round(cam.cs):+cam.cs.toFixed(2)}px`;return}
+ const[mx,my,Mx,My]=bodyBox();
+ const W=stage.clientWidth,H=stage.clientHeight,m=4,bw=Mx-mx+1,bh=My-my+1;
+ const fitCs=Math.min(W/(bw+2*m),H/(bh+2*m));
+ const snapCs=c=>c>=2?Math.floor(c):c;
+ const center=()=>{const cs=cam.cs;cam.ox=Math.round(((mx+Mx+1)/2-W/(2*cs))*cs)/cs;cam.oy=Math.round(((my+My+1)/2-H/(2*cs))*cs)/cs};
+ let c=cam.cs;
+ if(!c){cam.cs=snapCs(Math.min(pref,fitCs));center()}
+ else if((bw+2)*c>W||(bh+2)*c>H){cam.cs=snapCs(Math.min(pref,fitCs*.85));center()}
+ else if(fitCs>c*1.6&&c<pref){cam.cs=snapCs(Math.min(pref,fitCs*.85));center()}
+ else if(mx-1<cam.ox||my-1<cam.oy||Mx+2>cam.ox+W/c||My+2>cam.oy+H/c)center();
+ cam.bw=bw;cam.bh=bh;
+ const z=(cam.cs>=2?Math.round(cam.cs):+cam.cs.toFixed(2))+'px';
+ $('dims').textContent=`무한 보드 · 본체 ${bw}×${bh} · 셀 ${z}`;
+}
+function drawInf(){
+ const W=stage.clientWidth,H=stage.clientHeight,cs=cam.cs||pref,ox=cam.ox,oy=cam.oy;
+ ctx.fillStyle=colors.b;ctx.fillRect(0,0,W,H);
+ const gl=showGrid&&cs>=6;
+ if(gl){ctx.fillStyle=colors.l;
+  for(let x=Math.ceil(ox);(x-ox)*cs<=W;x++)ctx.fillRect(Math.round((x-ox)*cs),0,1,H);
+  for(let y=Math.ceil(oy);(y-oy)*cs<=H;y++)ctx.fillRect(0,Math.round((y-oy)*cs),W,1);
+ }
+ const p=gl?1:0,s=Math.max(1,cs-p);
+ // 나이 색칠: 색깔별로 모아서 한 번에 칠함
+ const bk=ageOn?PAL.map(()=>[]):null;if(!ageOn)ctx.fillStyle=colors.c;
+ for(const k of S){const px=Math.floor((KX(k)-ox)*cs),py=Math.floor((KY(k)-oy)*cs);
+  if(px<-cs||py<-cs||px>W||py>H)continue;
+  if(bk)bk[ageIdx(A.get(k)||1)].push(px+p,py+p);else ctx.fillRect(px+p,py+p,s,s)}
+ if(bk)paintBuckets(bk,s);
+ $('gen').textContent=gen;$('pop').textContent=S.size;
+}
+function stepInf(){
+ if(gen===0)snap={S:new Set(S),inf:true};
+ histPush();
+ const c=new Map();
+ for(const k of S)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;const q=k+dx+dy*W2;c.set(q,(c.get(q)||0)+1)}
+ const N=new Set();for(const[q,v]of c)if(S.has(q)?SURV[v]:BIRTH[v])N.add(q);
+ if(SURV[0])for(const k of S)if(!c.has(k))N.add(k); // 이웃이 하나도 없는 셀도 살아남는 규칙
+ if(ageOn){const NA=new Map();for(const k of N)NA.set(k,S.has(k)?(A.get(k)||1)+1:1);A=NA}
+ S=N;gen++;camUpdate();draw();
+}
+// 나이 → 색 번호 (로그 눈금: 1, 2, 4, 8 … 세대마다 한 단계씩 진해짐)
+const ageIdx=a=>a<=1?0:Math.min(PAL.length-1,Math.floor(Math.log2(a)*9));
+function paintBuckets(bk,s){for(let b=0;b<bk.length;b++){const l=bk[b];if(!l.length)continue;ctx.fillStyle=PAL[b];for(let i=0;i<l.length;i+=2)ctx.fillRect(l[i],l[i+1],s,s)}}
+function draw(){
+ if(noDraw)return;
+ if(inf)return drawInf();
+ const W=cols*cell,H=rows*cell,z=V.z;
+ ctx.fillStyle=colors.b;ctx.fillRect(0,0,W,H);
+ ctx.save();ctx.translate(V.x,V.y);ctx.scale(z,z);
+ if(V.manual){ctx.strokeStyle=colors.l;ctx.lineWidth=2/z;ctx.strokeRect(0,0,W,H)}
+ // 화면에 보이는 칸 범위만 그림
+ const x0=Math.max(0,Math.floor(-V.x/z/cell)),x1=Math.min(cols,Math.ceil((W-V.x)/z/cell)),
+       y0=Math.max(0,Math.floor(-V.y/z/cell)),y1=Math.min(rows,Math.ceil((H-V.y)/z/cell));
+ const gl=showGrid&&cell*z>=6;
+ if(gl){ctx.fillStyle=colors.l;const lw=1/z;
+  for(let x=x0;x<=x1;x++)ctx.fillRect(x*cell,y0*cell,lw,(y1-y0)*cell);
+  for(let y=y0;y<=y1;y++)ctx.fillRect(x0*cell,y*cell,(x1-x0)*cell,lw);
+ }
+ const p=gl?1/z:0,s=cell-p;
+ if(ageOn&&ag.length!==g.length)resetAge();
+ const bk=ageOn?PAL.map(()=>[]):null;if(!ageOn)ctx.fillStyle=colors.c;
+ for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){const i=y*cols+x;if(!g[i])continue;
+  if(bk)bk[ageIdx(ag[i])].push(x*cell+p,y*cell+p);else ctx.fillRect(x*cell+p,y*cell+p,s,s)}
+ if(bk)paintBuckets(bk,s);
+ ctx.restore();
+ let n=0;for(let i=0;i<g.length;i++)n+=g[i];
+ $('gen').textContent=gen;$('pop').textContent=n;
+}
+function step(){
+ if(inf)return stepInf();
+ if(gen===0)snap={g:g.slice(),c:cols,r:rows,cell};
+ histPush();
+ if(ageOn&&ag.length!==g.length)resetAge();
+ const n=new Uint8Array(cols*rows),na=ageOn?new Uint16Array(cols*rows):null,wr=wrapE&&!atFloor();
+ for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+  let c=0;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+   if(!dx&&!dy)continue;let X=x+dx,Y=y+dy;
+   if(wr){X=(X+cols)%cols;Y=(Y+rows)%rows}else if(X<0||Y<0||X>=cols||Y>=rows)continue;
+   c+=g[Y*cols+X];
+  }
+  const i=y*cols+x,a=g[i],v=a?SURV[c]:BIRTH[c];n[i]=v;
+  if(na&&v)na[i]=a?Math.min(ag[i]+1,65535):1;
+ }
+ g=n;if(na)ag=na;gen++;calm++;autoFit();if(atFloor())cull();draw();
+}
+// 글라이더 삭제: 켜져 있으면 가장자리를 넘어가는 글라이더를 지움. 자동 조정도 켜져 있으면 최소 크기(4px)에 닿은 뒤부터
+const FLOOR=4;
+const atFloor=()=>$('cull').checked&&(!$('auto').checked||cell<=FLOOR);
+function cull(){
+ const E=2,edge=(x,y)=>x<E||y<E||x>=cols-E||y>=rows-E;
+ let seen=null,big=false;
+ for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+  if(!g[y*cols+x]||!edge(x,y))continue;
+  seen=seen||new Uint8Array(cols*rows);if(seen[y*cols+x])continue;
+  // 근처(2칸 이내) 셀을 하나의 덩어리로 묶음. 작으면(글라이더·우주선) 통째로 삭제
+  const st=[y*cols+x],grp=[];seen[y*cols+x]=1;
+  while(st.length&&grp.length<=30){const i=st.pop();grp.push(i);const cx=i%cols,cy=(i/cols)|0;
+   for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){const X=cx+dx,Y=cy+dy;if(X<0||Y<0||X>=cols||Y>=rows)continue;const j=Y*cols+X;if(g[j]&&!seen[j]){seen[j]=1;st.push(j)}}}
+  calm=0; // 뭔가 지웠으면 한동안 확대하지 않음
+  if(grp.length<=30&&!st.length)for(const i of grp)g[i]=0;
+  else big=true;
+ }
+ // 큰 덩어리는 가장자리 띠에 걸친 셀만 지움
+ if(big)for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)if(edge(x,y))g[y*cols+x]=0;
+}
+// 진행 중: 패턴이 가장자리에 가까워지면 축소, 작아지면 (원래 셀 크기까지) 다시 확대. 패턴은 가운데로 옮김
+function autoFit(){
+ if(!$('auto').checked||V.manual)return; // 직접 확대/이동 중이면 자동 조정은 쉼
+ let mx=1e9,my=1e9,Mx=-1,My=-1;
+ for(let y=0;y<rows;y++)for(let x=0;x<cols;x++)if(g[y*cols+x]){if(x<mx)mx=x;if(x>Mx)Mx=x;if(y<my)my=y;if(y>My)My=y}
+ if(Mx<0)return;
+ const m=3,near=!(mx>=m&&my>=m&&Mx<cols-m&&My<rows-m);
+ const bw=Mx-mx+1,bh=My-my+1,W=stage.clientWidth,H=stage.clientHeight;
+ const ideal=Math.max(2,Math.floor(Math.min(W/(bw+16),H/(bh+16))));
+ let nc=cell;
+ if(near&&cell>FLOOR)nc=Math.max(FLOOR,Math.min(cell-1,ideal));
+ // 확대는 축소·삭제 후 CALM세대 동안 조용했을 때만, 한 칸씩 부드럽게 (4px↔5px 왕복 방지)
+ else if(!near&&calm>=CALM&&gen%4===0&&ideal>cell&&cell<pref)nc=cell+1;
+ if(nc===cell)return;
+ if(nc<cell)calm=0;
+ const nC=Math.max(5,Math.floor(W/nc)),nR=Math.max(5,Math.floor(H/nc));
+ const d=new Uint8Array(nC*nR),da=new Uint16Array(nC*nR),ox=Math.floor((nC-bw)/2)-mx,oy=Math.floor((nR-bh)/2)-my,ha=ag.length===g.length;
+ for(let y=my;y<=My;y++)for(let x=mx;x<=Mx;x++)if(g[y*cols+x]){const X=x+ox,Y=y+oy;if(X>=0&&Y>=0&&X<nC&&Y<nR){d[Y*nC+X]=1;da[Y*nC+X]=ha?ag[y*cols+x]:1}}
+ g=d;ag=da;cols=nC;rows=nR;cell=nc;$('size').value=cell;syncOut();fit();
+}
+function setRun(r){running=r;$('play').textContent=r?'❚❚ 일시정지':'▶ 재생'}
+let last=0,acc=0,noDraw=false;
+// 한 화면(프레임)에 필요한 만큼 여러 세대를 계산하고 그림은 한 번만 그림. 12ms를 넘기면 다음 프레임으로 미룸
+function loop(t){
+ if(running){acc+=t-last;const iv=1000/+$('speed').value;
+  if(acc>=iv){
+   const t0=performance.now();let n=0;noDraw=true;
+   while(acc>=iv&&running){acc-=iv;step();n++;if(performance.now()-t0>12)break}
+   noDraw=false;acc=Math.min(acc,iv*2);draw();
+  }}
+ else acc=0;
+ last=t;requestAnimationFrame(loop);
+}
+
+// 패턴 <-> 셀 목록
+const gridCells=(a,c,r)=>{const out=[];for(let y=0;y<r;y++)for(let x=0;x<c;x++)if(a[y*c+x])out.push([x,y]);return out};
+const setCells=s=>[...s].map(k=>[KX(k),KY(k)]);
+const cellsOf=()=>inf?setCells(S):gridCells(g,cols,rows);
+// 무한 보드 켜기/끄기 (지금 있는 셀은 그대로 옮김)
+function setInf(on){
+ if(on===inf)return;
+ const cs=cellsOf();
+ if(on){histClear();V={z:1,x:0,y:0,manual:false};inf=true;$('inf').checked=true;S=new Set(cs.map(([x,y])=>K(x,y)));A=new Map();cam={cs:cell,ox:0,oy:0,bw:0,bh:0,manual:false};snap=null;fit()}
+ else loadPattern(trim(cs),false);
+}
+function trim(cs){
+ if(!cs.length)return{w:0,h:0,cs:[]};
+ let mx=1e9,my=1e9,Mx=-1,My=-1;
+ for(const[x,y]of cs){mx=Math.min(mx,x);my=Math.min(my,y);Mx=Math.max(Mx,x);My=Math.max(My,y)}
+ return{w:Mx-mx+1,h:My-my+1,cs:cs.map(([x,y])=>[x-mx,y-my])};
+}
+// 시점 초기화 (확대/이동 해제, 자동 화면 맞춤으로)
+function viewReset(){V={z:1,x:0,y:0,manual:false};cam.manual=false}
+function loadPattern(p,wantInf=false){
+ setRun(false);histClear();viewReset();
+ if(wantInf){
+  inf=true;$('inf').checked=true;S=new Set(p.cs.map(([x,y])=>K(x,y)));cam.cs=0;A=new Map();
+  gen=0;snap=null;calm=1e9;fit();return;
+ }
+ inf=false;$('inf').checked=false;
+ // 패턴이 화면에 안 들어가면 셀 크기를 줄여서 맞춤
+ const w=stage.clientWidth,h=stage.clientHeight;
+ const need=Math.floor(Math.min(w/(p.w+4),h/(p.h+4)));
+ const nc=Math.max(2,Math.min(pref,need));
+ if(nc!==cell){cell=nc;$('size').value=cell;syncOut()}
+ fit();
+ g=new Uint8Array(cols*rows);
+ const ox=Math.floor((cols-p.w)/2),oy=Math.floor((rows-p.h)/2);
+ for(const[x,y]of p.cs){const X=x+ox,Y=y+oy;if(X>=0&&Y>=0&&X<cols&&Y<rows)g[Y*cols+X]=1}
+ gen=0;snap=null;calm=1e9;resetAge();draw();
+ if(p.w>cols||p.h>rows)setTimeout(()=>toast('화면보다 큰 패턴이라 가장자리가 잘렸어요 — 창을 넓혀 보세요'),1900);
+}
+function toRLE(cs=cellsOf()){
+ const p=trim(cs);if(!p.w)return'';
+ const m=Array.from({length:p.h},()=>new Uint8Array(p.w));for(const[x,y]of p.cs)m[y][x]=1;
+ let body='',blank=0;
+ for(let y=0;y<p.h;y++){
+  let line='',i=0,r=m[y];let end=p.w;while(end>0&&!r[end-1])end--;
+  while(i<end){let j=i;while(j<end&&r[j]===r[i])j++;const n=j-i;line+=(n>1?n:'')+(r[i]?'o':'b');i=j}
+  if(!line){blank++;continue}
+  if(body){const k=blank+1;body+=(k>1?k:'')+'$'}
+  body+=line;blank=0;
+ }
+ body+='!';
+ return'x = '+p.w+', y = '+p.h+', rule = '+ruleStr+'\n'+body.replace(/(.{70})/g,'$1\n');
+}
+function fromRLE(txt){
+ const lines=txt.split(/\r?\n/).filter(l=>!/^\s*#/.test(l)&&!/^\s*x\s*=/.test(l));
+ const s=lines.join('').replace(/\s+/g,'');
+ const cs=[];let x=0,y=0,num='';
+ for(const ch of s){
+  if(/\d/.test(ch)){num+=ch;continue}
+  const n=num?parseInt(num,10):1;num='';
+  if(ch==='!')break;
+  if(ch==='$'){y+=n;x=0}
+  else if(ch==='b'||ch==='.'){x+=n}
+  else if(/[a-zA-Z*]/.test(ch)){for(let i=0;i<n;i++)cs.push([x+i,y]);x+=n}
+  if(cs.length>200000)break;
+ }
+ return trim(cs);
+}
+
+// 저장소
+function readSaves(){try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return null}}
+function writeSaves(a){try{localStorage.setItem(KEY,JSON.stringify(a));return true}catch(e){return false}}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function renderSaves(){
+ const a=readSaves(),ul=$('saves');
+ if(a===null){ul.innerHTML='<p class="empty">이 브라우저에서는 저장소를 쓸 수 없어요. 아래 RLE 내보내기로 텍스트를 복사해 보관하세요.</p>';return}
+ if(!a.length){ul.innerHTML='<p class="empty">아직 저장한 패턴이 없어요. 보드에 그린 뒤 이름을 붙여 저장해 보세요.</p>';return}
+ ul.innerHTML=a.map((s,i)=>`<li><div class="nm">${esc(s.name)}<small>${s.n}개 셀 · ${esc(s.date)}</small></div><button data-load="${i}">불러오기</button><button data-del="${i}" aria-label="삭제">삭제</button></li>`).join('');
+}
+$('saves').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;const a=readSaves()||[];
+ if(b.dataset.load!=null){const s=a[+b.dataset.load];if(s.rule)ruleUI(s.rule);loadPattern(fromRLE(s.rle),!!s.inf);toast(`"${s.name}" 불러옴 — ▶ 재생을 누르세요`)}
+ if(b.dataset.del!=null){
+  if(b.dataset.sure){const s=a.splice(+b.dataset.del,1)[0];writeSaves(a);renderSaves();toast(`"${s.name}" 삭제됨`)}
+  else{b.dataset.sure=1;b.textContent='정말?';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='삭제'}},2500)}
+ }
+});
+$('save').addEventListener('click',()=>{
+ // 재생 중이면 재생을 시작한 시작 상태를 저장
+ const src=gen>0&&snap?snap:null;
+ const cs=src?(src.inf?setCells(src.S):gridCells(src.g,src.c,src.r)):cellsOf();
+ const isInf=src?!!src.inf:inf,rle=toRLE(cs),n=cs.length;
+ if(!rle){toast('보드가 비어 있어요');return}
+ const a=readSaves();if(a===null){toast('저장소를 쓸 수 없어요 — RLE로 내보내세요');return}
+ const d=new Date(),name=$('name').value.trim()||('패턴 '+(a.length+1));
+ const date=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+ const i=a.findIndex(s=>s.name===name),rec={name,rle,n,date,inf:isInf,rule:ruleStr};
+ if(i>=0)a[i]=rec;else a.unshift(rec);
+ if(!writeSaves(a)){toast('저장 실패');return}
+ $('name').value='';renderSaves();toast(`"${name}" 저장됨`+(gen>0?' (시작 상태)':''));
+});
+
+// 그리기
+let painting=false,paintVal=1,lp=null;
+const rel=e=>{const r=cv.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+function cellAt(e){const[X,Y]=rel(e);
+ return inf?[Math.floor(X/cam.cs+cam.ox),Math.floor(Y/cam.cs+cam.oy)]:[Math.floor((X-V.x)/V.z/cell),Math.floor((Y-V.y)/V.z/cell)]}
+function setCell(x,y){
+ if(inf){const k=K(x,y);if(paintVal){S.add(k);A.set(k,1)}else{S.delete(k);A.delete(k)}return}
+ if(x>=0&&y>=0&&x<cols&&y<rows){const i=y*cols+x;g[i]=paintVal;if(ag.length===g.length)ag[i]=paintVal}}
+function line(a,b){let[x0,y0]=a;const[x1,y1]=b,dx=Math.abs(x1-x0),dy=-Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let er=dx+dy;
+ for(;;){setCell(x0,y0);if(x0===x1&&y0===y1)break;const e2=2*er;if(e2>=dy){er+=dy;x0+=sx}if(e2<=dx){er+=dx;y0+=sy}}}
+// 확대/이동: (mx,my)=캔버스 안 좌표를 기준으로 f배 확대
+function zoomAt(mx,my,f){
+ if(inf){if(!cam.cs)return;const nc=Math.min(80,Math.max(.02,cam.cs*f));
+  cam.ox=mx/cam.cs+cam.ox-mx/nc;cam.oy=my/cam.cs+cam.oy-my/nc;cam.cs=nc;cam.manual=true;camUpdate()}
+ else{const nz=Math.min(20,Math.max(.2,V.z*f));V.x=mx-(mx-V.x)*nz/V.z;V.y=my-(my-V.y)*nz/V.z;V.z=nz;V.manual=true}
+ draw();
+}
+function panBy(dx,dy){
+ if(inf){if(!cam.cs)return;cam.ox-=dx/cam.cs;cam.oy-=dy/cam.cs;cam.manual=true;camUpdate()}
+ else{V.x+=dx;V.y+=dy;V.manual=true}
+ draw();
+}
+function zoomCenter(f){zoomAt(cv.clientWidth/2,cv.clientHeight/2,f)}
+function viewFit(){viewReset();if(inf)cam.cs=0;fit();toast('화면 맞춤')}
+let tool='draw',panning=null,pinch=null;const ptrs=new Map();
+const pinchInfo=()=>{const[a,b]=[...ptrs.values()];return{cx:(a.x+b.x)/2,cy:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)||1}};
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{
+ try{cv.setPointerCapture(e.pointerId)}catch(_){}ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(ptrs.size===2){painting=false;panning=null;pinch=pinchInfo();return}   // 두 손가락: 확대/이동
+ if(ptrs.size>2)return;
+ if(e.button===1||e.button===2||e.shiftKey||tool==='pan'){panning={x:e.clientX,y:e.clientY};cv.style.cursor='grabbing';return}
+ const[x,y]=cellAt(e);if(!inf&&(x<0||y<0||x>=cols||y>=rows))return;
+ if(inf&&!cam.cs)cam={cs:pref,ox:0,oy:0,bw:0,bh:0,manual:false};
+ painting=true;histClear();paintVal=(inf?S.has(K(x,y)):g[y*cols+x])?0:1;calm=1e9;lp=[x,y];setCell(x,y);draw();
+});
+cv.addEventListener('pointermove',e=>{
+ if(!ptrs.has(e.pointerId))return;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pinch&&ptrs.size===2){const n=pinchInfo(),r=cv.getBoundingClientRect();
+  zoomAt(n.cx-r.left,n.cy-r.top,n.d/pinch.d);panBy(n.cx-pinch.cx,n.cy-pinch.cy);pinch=n;return}
+ if(panning){panBy(e.clientX-panning.x,e.clientY-panning.y);panning={x:e.clientX,y:e.clientY};return}
+ if(painting){const p=cellAt(e);line(lp,p);lp=p;draw()}
+});
+const endPtr=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;if(!ptrs.size){painting=false;panning=null;cv.style.cursor=tool==='pan'?'grab':''}};
+cv.addEventListener('pointerup',endPtr);cv.addEventListener('pointercancel',endPtr);
+cv.addEventListener('wheel',e=>{e.preventDefault();const[mx,my]=rel(e);zoomAt(mx,my,Math.exp(-e.deltaY*(e.deltaMode?0.05:0.0015)))},{passive:false});
+function setTool(t){tool=t;$('tool').textContent=t==='pan'?'✋ 이동':'✎ 그리기';$('tool').setAttribute('aria-pressed',t==='pan');cv.style.cursor=t==='pan'?'grab':''}
+$('tool').addEventListener('click',()=>setTool(tool==='pan'?'draw':'pan'));
+$('zin').addEventListener('click',()=>zoomCenter(1.25));
+$('zout').addEventListener('click',()=>zoomCenter(.8));
+$('zfit').addEventListener('click',viewFit);
+
+// 컨트롤
+const togglePlay=()=>setRun(!running);
+$('play').addEventListener('click',togglePlay);
+$('step').addEventListener('click',()=>{setRun(false);step()});
+$('reset').addEventListener('click',()=>{
+ if(!snap){toast('아직 재생하지 않았어요');return}
+ setRun(false);
+ if(snap.inf){inf=true;$('inf').checked=true;S=snap.S;cam.cs=0;fit()}
+ else{inf=false;$('inf').checked=false;cell=snap.cell;$('size').value=cell;syncOut();g=snap.g;cols=snap.c;rows=snap.r;fit()}
+ gen=0;snap=null;calm=1e9;histClear();resetAge();draw();toast('시작 상태로 되돌림');
+});
+$('clear').addEventListener('click',()=>{setRun(false);g=new Uint8Array(cols*rows);S=new Set();gen=0;snap=null;calm=1e9;histClear();resetAge();
+ if(inf){const W=stage.clientWidth,H=stage.clientHeight;cam={cs:pref,ox:-Math.floor(W/2/pref),oy:-Math.floor(H/2/pref),bw:0,bh:0,manual:false};camUpdate()}
+ draw()});
+$('rand').addEventListener('click',()=>{if(inf){inf=false;$('inf').checked=false;fit()}const d=$('dens').value/100;for(let i=0;i<g.length;i++)g[i]=Math.random()<d?1:0;gen=0;snap=null;calm=1e9;histClear();resetAge();draw()});
+$('back').addEventListener('click',back);
+// N세대 건너뛰기: 그림 없이 계산만, 30ms씩 나눠서 해서 화면이 멈추지 않게
+let skipping=false;
+function skipDone(){skipping=false;$('skip').textContent='세대 건너뛰기';noDraw=false;draw()}
+$('skip').addEventListener('click',()=>{
+ if(skipping){skipDone();toast('건너뛰기 멈춤');return}
+ const n=Math.max(1,Math.min(1e6,Math.floor(+$('skipN').value||0)));
+ setRun(false);skipping=true;const target=gen+n;
+ const tick=()=>{
+  if(!skipping)return;
+  const t0=performance.now();noDraw=true;
+  while(gen<target&&performance.now()-t0<30)step();
+  noDraw=false;draw();
+  if(gen>=target){skipDone();toast(n.toLocaleString()+'세대 건너뜀 → '+gen.toLocaleString()+'세대');return}
+  $('skip').textContent=`멈추기 (${(target-gen).toLocaleString()} 남음)`;setTimeout(tick,0);
+ };
+ tick();
+});
+// 규칙
+function ruleUI(s){
+ if(!setRule(s))return false;
+ const sel=$('rule'),has=[...sel.options].some(o=>o.value===ruleStr);
+ sel.value=has?ruleStr:'custom';$('ruleRow').hidden=has;if(!has)$('ruleTxt').value=ruleStr;
+ return true;
+}
+$('rule').addEventListener('change',e=>{
+ if(e.target.value==='custom'){$('ruleRow').hidden=false;$('ruleTxt').value=ruleStr;$('ruleTxt').focus();return}
+ $('ruleRow').hidden=true;setRule(e.target.value);toast('규칙: '+e.target.selectedOptions[0].textContent.split(' · ')[0]);
+});
+$('ruleSet').addEventListener('click',()=>{
+ if(ruleUI($('ruleTxt').value))toast('규칙: '+ruleStr);else toast('B숫자/S숫자 형식으로 써 주세요 (예: B36/S23, B0은 안 돼요)');
+});
+$('ruleTxt').addEventListener('keydown',e=>{if(e.key==='Enter')$('ruleSet').click()});
+// 셀 표시 모드
+$('cmode').addEventListener('change',e=>{ageOn=e.target.value==='age';$('ageLeg').hidden=!ageOn;resetAge();
+ if(ageOn&&inf)for(const k of S)A.set(k,1);draw()});
+function syncOut(){$('speedO').textContent=$('speed').value+'/초';$('sizeO').textContent=$('size').value+'px';$('densO').textContent=$('dens').value+'%'}
+['speed','dens'].forEach(id=>$(id).addEventListener('input',syncOut));
+$('size').addEventListener('input',()=>{cell=pref=+$('size').value;syncOut();if(inf)cam.cs=0;fit()});
+$('inf').addEventListener('change',e=>{setInf(e.target.checked);toast(e.target.checked?'무한 보드 켜짐 — 보드 밖으로도 계속 자라요':'무한 보드 꺼짐')});
+$('wrap').addEventListener('change',e=>wrapE=e.target.checked);
+$('grid').addEventListener('change',e=>{showGrid=e.target.checked;draw()});
+[['presets',PRESETS],['big',BIG],['fun',FUN]].forEach(([id,list])=>{
+ $(id).innerHTML=list.map((p,i)=>`<button data-p="${i}">${p[0]}</button>`).join('');
+ $(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const p=list[+b.dataset.p];
+  loadPattern(typeof p[1]==='function'?p[1]():fromRLE(p[1]),!!p[2]||inf);toast(p[0]+(p[2]&&!inf?' — 무한 보드로 열었어요. ▶ 재생':' — ▶ 재생을 누르세요'))});
+});
+$('exp').addEventListener('click',async()=>{
+ const r=toRLE();if(!r){toast('보드가 비어 있어요');return}
+ $('rle').value=r;
+ try{await navigator.clipboard.writeText(r);toast('복사했어요')}catch(e){$('rle').select();toast('텍스트를 선택했어요 — Ctrl+C로 복사')}
+});
+$('imp').addEventListener('click',()=>{const t=$('rle').value,p=fromRLE(t);if(!p.w){toast('읽을 수 있는 패턴이 없어요');return}
+ const m=/rule\s*=\s*(B[0-8]*\/S[0-8]*)/i.exec(t),ch=m&&ruleUI(m[1]);
+ loadPattern(p,inf);toast(p.cs.length+'개 셀 불러옴'+(ch?' · 규칙 '+ruleStr:''))});
+// 크고 재미있는 패턴 50: lib/top50.json = [[id,이름,설명,가로,세로,분야,RLE],...]
+let LIB=null;
+async function libInit(){
+ try{const r=await fetch('lib/top50.json');if(!r.ok)throw 0;LIB=await r.json();libRender()}
+ catch(e){$('lib').innerHTML='<p class="empty">패턴을 불러오지 못했어요.</p>'}
+}
+function libRender(){
+ let cat='';
+ $('lib').innerHTML=LIB.map(p=>(p[5]!==cat?`<h3>${esc(cat=p[5])}</h3>`:'')+`<li><button data-id="${esc(p[0])}"><b>${esc(p[1])}</b><small>${p[3]}×${p[4]}</small><span>${esc(p[2])}</span></button></li>`).join('');
+}
+function libOpen(id){
+ const p=LIB.find(x=>x[0]===id);if(!p)return;
+ const pat=fromRLE(p[6]);if(!pat.w)return;
+ const W=stage.clientWidth,H=stage.clientHeight,big=(pat.w+4)*2>W||(pat.h+4)*2>H;
+ loadPattern(pat,big||inf);toast(p[1]+(big&&!inf?' — 커서 무한 보드로 열었어요':'')+(pat.cs.length>20000?' · 셀이 많아 느리게 돌아요':'')+' · ▶ 재생');
+}
+$('lib').addEventListener('click',e=>{const b=e.target.closest('button');if(b)libOpen(b.dataset.id)});
+$('libRand').addEventListener('click',()=>{if(LIB)libOpen(LIB[Math.floor(Math.random()*LIB.length)][0])});
+document.addEventListener('keydown',e=>{
+ if(/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)&&e.target.type!=='range'&&e.target.type!=='checkbox')return;
+ if(e.target.tagName==='SELECT')return;
+ if(e.code==='Space'){e.preventDefault();togglePlay()}
+ else if(e.key==='n'||e.key==='N'||e.key==='ArrowRight'){e.preventDefault();setRun(false);step()}
+ else if(e.key==='b'||e.key==='B'||e.key==='ArrowLeft'){e.preventDefault();back()}
+ else if(e.key==='+'||e.key==='=')zoomCenter(1.25);
+ else if(e.key==='-'||e.key==='_')zoomCenter(.8);
+ else if(e.key==='0')viewFit();
+ else if(e.key==='h'||e.key==='H')setTool(tool==='pan'?'draw':'pan');
+ else if(e.key==='f'||e.key==='F')toggleFS();
+});
+// 전체 화면
+async function toggleFS(){
+ try{
+  if(document.fullscreenElement||document.webkitFullscreenElement)await(document.exitFullscreen||document.webkitExitFullscreen).call(document);
+  else{const el=document.documentElement;await(el.requestFullscreen||el.webkitRequestFullscreen).call(el)}
+ }catch(e){toast('여기서는 전체 화면이 막혀 있어요 — 아티팩트 페이지를 새 탭에서 열어 보세요')}
+}
+$('fs').addEventListener('click',toggleFS);
+const fsLabel=()=>{$('fs').textContent=(document.fullscreenElement||document.webkitFullscreenElement)?'✕ 전체 화면 종료':'⛶ 전체 화면'};
+document.addEventListener('fullscreenchange',fsLabel);document.addEventListener('webkitfullscreenchange',fsLabel);
+new MutationObserver(()=>{readColors();draw()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{readColors();draw()});
+const ro=new ResizeObserver(fit);ro.observe(stage);
+
+readColors();syncOut();fit();renderSaves();
+loadPattern(fromRLE(PRESETS[6][1]),true);
+requestAnimationFrame(t=>{last=t;loop(t)});
+libInit();
+}
+</script>
+</body>
+</html>
